@@ -22,6 +22,13 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 BRIDGE_DIR="$DATA_HOME/discord-pings"
 PLASMOID_DIR="$DATA_HOME/plasma/plasmoids/$APPLET_ID"
 BRIDGE_SRC_REL="package/contents/bridge/PingBridge.plugin.js"
+ICON_SRC_REL="package/contents/icons/ping-panel.svg"
+# The applet's own QML resolves "ping-panel" fine via KPackage's private icon
+# search path, but anything that looks the icon up before that — the Add
+# Widgets picker, System Settings — goes through the system icon theme, which
+# never hears about a package-private file. Installing a copy here is what
+# makes those places stop falling back to the generic blank-document icon.
+ICON_DEST="$DATA_HOME/icons/hicolor/scalable/apps/ping-panel.svg"
 
 say()  { printf '\033[1;34m::\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }

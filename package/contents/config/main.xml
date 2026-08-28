@@ -28,6 +28,12 @@
     <entry name="markReadOnOpen" type="Bool">
       <default>true</default>
     </entry>
+    <!-- Wayland gives third-party processes no direct way to raise another
+         app's window; discord:// links reliably navigate the client but
+         don't bring it forward. Best-effort only. -->
+    <entry name="focusOnOpen" type="Bool">
+      <default>true</default>
+    </entry>
     <entry name="dismissOnOpen" type="Bool">
       <default>false</default>
     </entry>

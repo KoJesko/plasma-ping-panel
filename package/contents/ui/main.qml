@@ -184,11 +184,50 @@ PlasmoidItem {
                    shQuote(bridgeDir) + " " + shQuote(name) + " " + shQuote(payload));
     }
 
-    function openUrl(url) { shell.exec("xdg-open " + shQuote(url)); }
+    // `xdg-open` resolves discord:// through the desktop's own scheme-handler
+    // config (~/.config/mimeapps.list), which several real installs turn out
+    // to simply be missing an entry for — xdg-open then falls back to the
+    // default browser, which can neither parse the scheme nor show anything
+    // useful. Try known Discord binaries directly first so a broken or absent
+    // handler association never surfaces a browser window; xdg-open stays the
+    // fallback for non-discord: links and for installs (Flatpak, Snap) that
+    // don't put a "discord" binary on PATH.
+    function openUrl(url) {
+        if (url.indexOf("discord://") !== 0) {
+            shell.exec("xdg-open " + shQuote(url));
+            return;
+        }
+        const script =
+            'for b in discord discordcanary discord-canary discordptb discord-ptb discorddevelopment vesktop; do ' +
+                'p=$(command -v "$b" 2>/dev/null) && exec "$p" --url -- ' + shQuote(url) + ' >/dev/null 2>&1; ' +
+            'done; ' +
+            'exec xdg-open ' + shQuote(url) + ' >/dev/null 2>&1';
+        shell.exec("sh -c " + shQuote(script));
+    }
+
+    readonly property string activateScript:
+        String(Qt.resolvedUrl("kwin/activate-discord.js")).replace(/^file:\/\//, "")
+
+    // Best-effort window raise via KWin's own scripting D-Bus interface — see
+    // contents/kwin/activate-discord.js for why this needs KWin at all under
+    // Wayland. Silently does nothing outside a KWin session (no qdbus6, or
+    // the D-Bus calls just fail) rather than surfacing an error anywhere.
+    function focusDiscord() {
+        const script =
+            'command -v qdbus6 >/dev/null 2>&1 || exit 0; ' +
+            'id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript ' +
+                shQuote(activateScript) + ' pingpanel-activate 2>/dev/null) || exit 0; ' +
+            '[ -n "$id" ] || exit 0; ' +
+            'qdbus6 org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script.run >/dev/null 2>&1; ' +
+            'qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript ' +
+                shQuote(activateScript) + ' >/dev/null 2>&1 || true';
+        shell.exec("sh -c " + shQuote(script));
+    }
 
     function openPing(ping) {
         if (!ping) return;
         openUrl(PingModel.deepLink(ping, Plasmoid.configuration.openTarget));
+        if (Plasmoid.configuration.openTarget !== "web" && Plasmoid.configuration.focusOnOpen) focusDiscord();
         if (Plasmoid.configuration.markReadOnOpen) markRead(ping);
         if (Plasmoid.configuration.dismissOnOpen) dismiss(ping);
         root.expanded = false;

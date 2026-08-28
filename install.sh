@@ -36,6 +36,7 @@ if (( UNINSTALL )); then
   say "Removing applet"
   rm -rf "$PLASMOID_DIR"
   kpackagetool6 --type Plasma/Applet --remove "$APPLET_ID" >/dev/null 2>&1 || true
+  rm -f "$ICON_DEST"
   while read -r bd; do
     rm -f "$bd/PingBridge.plugin.js" && say "Removed $bd/PingBridge.plugin.js"
   done < <(bd_plugin_dirs || true)
@@ -93,6 +94,18 @@ else
     kpackagetool6 --type Plasma/Applet --install "$REPO/package"
   fi
 fi
+
+# --- icon --------------------------------------------------------------------
+# A real copy, not a symlink: icon themes are indexed by directory scans that
+# some tools don't follow symlinks for, and the file is tiny enough that the
+# duplication doesn't matter.
+say "Installing icon into $(dirname "$ICON_DEST")"
+mkdir -p "$(dirname "$ICON_DEST")"
+cp -f "$REPO/$ICON_SRC_REL" "$ICON_DEST"
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -qf "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+fi
+touch "$DATA_HOME/icons/hicolor" 2>/dev/null || true
 
 # --- helper command ----------------------------------------------------------
 # Always a symlink: dpings resolves the repo from its own path at runtime, so a

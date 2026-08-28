@@ -11,6 +11,7 @@ Kirigami.FormLayout {
     property alias cfg_maxItems: maxItems.value
     property alias cfg_markReadOnOpen: markReadOnOpen.checked
     property alias cfg_dismissOnOpen: dismissOnOpen.checked
+    property alias cfg_focusOnOpen: focusOnOpen.checked
     property alias cfg_notifyNew: notifyNew.checked
     property alias cfg_showBadge: showBadge.checked
     property alias cfg_hideWhenEmpty: hideWhenEmpty.checked
@@ -72,6 +73,17 @@ Kirigami.FormLayout {
     QQC2.CheckBox {
         id: dismissOnOpen
         text: i18n("Remove it from the list")
+    }
+    QQC2.CheckBox {
+        id: focusOnOpen
+        text: i18n("Bring Discord to the front")
+    }
+    QQC2.Label {
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 20
+        wrapMode: Text.Wrap
+        font: Kirigami.Theme.smallFont
+        opacity: 0.7
+        text: i18n("Best-effort on Wayland — some window managers won't let it steal focus.")
     }
 
     Item { Kirigami.FormData.isSection: true }
