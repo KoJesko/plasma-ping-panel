@@ -74,12 +74,24 @@ if (( LINK )); then
   mkdir -p "$(dirname "$PLASMOID_DIR")"
   rm -rf "$PLASMOID_DIR"
   ln -sfn "$REPO/package" "$PLASMOID_DIR"
-elif kpackagetool6 --type Plasma/Applet --list 2>/dev/null | grep -qx "$APPLET_ID"; then
-  say "Upgrading applet $APPLET_ID"
-  kpackagetool6 --type Plasma/Applet --upgrade "$REPO/package"
 else
-  say "Installing applet $APPLET_ID"
-  kpackagetool6 --type Plasma/Applet --install "$REPO/package"
+  # A prior `--link` install leaves $PLASMOID_DIR as a symlink into
+  # $REPO/package. `kpackagetool6 --upgrade` clears the old install
+  # location before copying the new one in — if that location is this
+  # symlink, it deletes package/ out from under the very install it's
+  # about to run. Drop the symlink and fall back to a fresh --install.
+  if [[ -L "$PLASMOID_DIR" ]]; then
+    say "Replacing linked dev install"
+    rm -f "$PLASMOID_DIR"
+    kpackagetool6 --type Plasma/Applet --remove "$APPLET_ID" >/dev/null 2>&1 || true
+  fi
+  if kpackagetool6 --type Plasma/Applet --list 2>/dev/null | grep -qx "$APPLET_ID"; then
+    say "Upgrading applet $APPLET_ID"
+    kpackagetool6 --type Plasma/Applet --upgrade "$REPO/package"
+  else
+    say "Installing applet $APPLET_ID"
+    kpackagetool6 --type Plasma/Applet --install "$REPO/package"
+  fi
 fi
 
 # --- helper command ----------------------------------------------------------
