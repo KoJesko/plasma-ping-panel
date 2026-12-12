@@ -22,6 +22,9 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 BRIDGE_DIR="$DATA_HOME/discord-pings"
 PLASMOID_DIR="$DATA_HOME/plasma/plasmoids/$APPLET_ID"
 BRIDGE_SRC_REL="package/contents/bridge/PingBridge.plugin.js"
+# Vencord userplugin: a folder that gets copied into a Vencord source checkout
+# and compiled in. ".desktop" is Vencord's suffix for desktop-only plugins.
+VENCORD_SRC_REL="package/contents/bridge/vencord/pingBridge.desktop"
 ICON_SRC_REL="package/contents/icons/ping-panel.svg"
 # The applet's own QML resolves "ping-panel" fine via KPackage's private icon
 # search path, but anything that looks the icon up before that — the Add

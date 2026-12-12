@@ -18,6 +18,7 @@ PlasmoidItem {
     property double lastUpdate: 0
     property double now: Date.now()
     property string selfName: ""
+    property string bridgeClient: ""     // "betterdiscord" | "vencord" | "" (1.0.x bridge)
     property int unread: PingModel.unreadCount(visiblePings)
 
     readonly property string bridgeDir: Plasmoid.configuration.bridgeDir || "$HOME/.local/share/discord-pings"
@@ -34,6 +35,7 @@ PlasmoidItem {
         String(Qt.resolvedUrl("../bridge/setup.sh")).replace(/^file:\/\//, "")
 
     property string bdDir: ""                   // BetterDiscord plugins folder
+    property string vencordClient: ""           // vencord | vesktop | equicord | equibop | ""
     property string bridgeSetup: "unknown"      // see PingModel.parseProbe
     property string setupError: ""
 
@@ -141,6 +143,7 @@ PlasmoidItem {
     function applyProbe(text) {
         const probe = PingModel.parseProbe(text);
         bdDir = probe.bdDir;
+        vencordClient = probe.vencord;
         bridgeSetup = probe.state;
     }
 
@@ -156,6 +159,7 @@ PlasmoidItem {
         bridgeError = state.error;
         lastUpdate = state.updatedAt;
         selfName = state.self ? state.self.name : "";
+        bridgeClient = state.client;
 
         const previousIds = allPings.map(p => p.id);
         allPings = state.pings;
@@ -176,8 +180,10 @@ PlasmoidItem {
         const name = Date.now() + "-" + commandSeq + ".json";
         const payload = JSON.stringify(obj);
         // $1 = bridge dir, $2 = file name, $3 = payload; nothing interpolated.
+        // umask 077: the bridge keeps commands/ private (0700); don't create
+        // it, or the files in it, any more open than that.
         const script = dirPrelude +
-            'c="$d/commands" && mkdir -p -- "$c" && ' +
+            'umask 077 && c="$d/commands" && mkdir -p -- "$c" && ' +
             'printf %s "$3" > "$c/.$2" && ' +
             'mv -- "$c/.$2" "$c/$2"';
         shell.exec("sh -c " + shQuote(script) + " sh " +
@@ -193,12 +199,13 @@ PlasmoidItem {
     // fallback for non-discord: links and for installs (Flatpak, Snap) that
     // don't put a "discord" binary on PATH.
     function openUrl(url) {
+        if (!url) return;
         if (url.indexOf("discord://") !== 0) {
             shell.exec("xdg-open " + shQuote(url));
             return;
         }
         const script =
-            'for b in discord discordcanary discord-canary discordptb discord-ptb discorddevelopment vesktop; do ' +
+            'for b in discord discordcanary discord-canary discordptb discord-ptb discorddevelopment vesktop equibop; do ' +
                 'p=$(command -v "$b" 2>/dev/null) && exec "$p" --url -- ' + shQuote(url) + ' >/dev/null 2>&1; ' +
             'done; ' +
             'exec xdg-open ' + shQuote(url) + ' >/dev/null 2>&1';

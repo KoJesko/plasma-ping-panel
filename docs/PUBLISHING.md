@@ -10,11 +10,13 @@ for why splitting them would only create broken installs.
 
 ## 1. Bump the version
 
-Two files, and they must match — the widget compares them to decide whether the
-bridge in BetterDiscord is out of date:
+Three places, and they must match. The widget compares the BetterDiscord
+bridge's version against its own to decide whether to offer an update, and
+`package.sh` refuses to build if any of them disagree:
 
 - `package/metadata.json` → `KPlugin.Version`
 - `package/contents/bridge/PingBridge.plugin.js` → the `@version` header line
+- `package/contents/bridge/vencord/pingBridge.desktop/logic.ts` → `BRIDGE_VERSION`
 
 Semantic versioning; the KDE Store sorts updates by it.
 
@@ -24,9 +26,22 @@ Semantic versioning; the KDE Store sorts updates by it.
 dpings package        # or ./tools/package.sh
 ```
 
-That runs both test suites, syntax-checks the bridge, refuses to build if the
-applet ID is back in the `org.kde` namespace, and writes
-`dist/pingpanel-<version>.tar.gz`.
+That runs all three test suites, syntax-checks the bridge, checks the three
+version strings agree, refuses to build if the applet ID is back in the
+`org.kde` namespace, and writes `dist/pingpanel-<version>.tar.gz`.
+
+Only files **tracked by git** go into the archive (the tracked files as they
+are on disk, so uncommitted edits are included). Untracked files in
+`package/` are listed as a warning and left out, so `git add` anything new
+that's meant to ship.
+
+The Vencord bridge's `index.ts` imports Vencord's own modules, so Node can't
+test it. Type-check it inside a Vencord checkout whenever it changes:
+
+```bash
+dpings vencord ~/src/Vencord        # copies + pnpm build
+(cd ~/src/Vencord && npx tsc --noEmit)
+```
 
 It then does a throwaway `kpackagetool6 --install` into a temp prefix. If that
 step passes, Plasma will accept the archive — which is the failure the store
@@ -35,7 +50,7 @@ otherwise surfaces only as "invalid package" *after* someone downloads it.
 Install it locally once before shipping:
 
 ```bash
-kpackagetool6 --type Plasma/Applet --install dist/pingpanel-1.0.0.tar.gz
+kpackagetool6 --type Plasma/Applet --install dist/pingpanel-<version>.tar.gz
 ```
 
 Test it as a **store user would**: no `install.sh`, no `dpings`. Remove the
@@ -47,11 +62,11 @@ the easiest one to break, because nothing in the dev setup exercises it.
 ## 3. GitHub release
 
 ```bash
-git tag -a v1.0.0 -m "Ping Panel 1.0.0"
+git tag -a v1.1.0 -m "Ping Panel 1.1.0"
 git push origin main --tags
-gh release create v1.0.0 dist/pingpanel-1.0.0.tar.gz \
-  --title "Ping Panel 1.0.0" \
-  --notes "..."
+gh release create v1.1.0 dist/pingpanel-1.1.0.tar.gz \
+  --title "Ping Panel 1.1.0" \
+  --notes-file notes.md
 ```
 
 Attaching the archive matters: it's the install route for anyone who doesn't
@@ -94,8 +109,8 @@ Good set:
 spectacle -b -n -f -o ~/Pictures/pingpanel-1.png
 ```
 
-Description: paste the README's intro plus the Keys table. Say **BetterDiscord
-is required** in the first two lines — someone installing from inside Plasma has
+Description: paste the README's intro plus the Keys table. Say **a client mod
+(BetterDiscord or Vencord) is required** in the first two lines — someone installing from inside Plasma has
 no idea this needs a second piece, and "it doesn't work" reviews come from
 exactly that gap.
 
@@ -106,7 +121,7 @@ claims — so these are terms compliance, not politeness:
 
 - **"Not affiliated with, endorsed by, or sponsored by Discord Inc."** Discord's
   brand guidelines require that nothing imply sponsorship.
-- **That BetterDiscord modifies the Discord client, contrary to Discord's ToS.**
+- **That BetterDiscord and Vencord modify the Discord client, contrary to Discord's ToS.**
   Someone installing a widget from inside Plasma cannot be expected to infer
   that it carries any account risk. Omitting it is the "misleading" case.
 - **No Discord logo anywhere** — not in the icon, not in screenshots' framing,
@@ -121,7 +136,19 @@ your own branding. Blur DM contents and usernames before uploading.
 
 **Updates** — *Edit* the existing product, add a new file, bump Version. Don't
 create a second product; Plasma matches updates by product, so a new entry
-orphans everyone who already installed it.
+orphans everyone who already installed it. Step by step:
+
+1. Product page → **Edit** (pencil, top right of your product).
+2. **Files** tab → **Upload** → `dist/pingpanel-<version>.tar.gz`. Set the
+   file's *Version* field too; that's what Discover shows as available.
+3. Mark the **old file as archived** (the toggle next to it) rather than
+   deleting it. Plasma's "Get New Widgets" offers the newest active file, and
+   deleting files breaks download links people have shared.
+4. **Product** tab → bump the product *Version*, and add a changelog entry.
+   For a security release, say so in the first line so people actually update.
+5. Save. Installed copies see the update under Get New Widgets → Updates
+   (and in Discover) within minutes to an hour, because the store's feed is
+   cached.
 
 ## 5. After publishing
 

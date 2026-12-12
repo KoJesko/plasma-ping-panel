@@ -12,6 +12,15 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 
+/*
+ * The plugin computes its data dir from $HOME at load time. Point HOME at a
+ * throwaway directory first, or these tests would drop command files into the
+ * real ~/.local/share/discord-pings that a running bridge is watching.
+ */
+const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), "pingbridge-test-"));
+process.env.HOME = SANDBOX;
+process.on("exit", () => fs.rmSync(SANDBOX, { recursive: true, force: true }));
+
 const ME = "111";
 const GUILD = "G1";
 const MY_ROLES = ["R_DEV"];
@@ -182,16 +191,16 @@ console.log("\ncommand handling");
 check("a command file is read, executed, and deleted", () => {
     const dir = path.join(os.homedir(), ".local", "share", "discord-pings", "commands");
     fs.mkdirSync(dir, { recursive: true });
-    bridge.pings = [{ id: "M9", channelId: "C_TEXT", read: false }];
+    bridge.pings = [{ id: "1009", channelId: "2009", read: false }];
     const f = path.join(dir, "test-drain.json");
-    fs.writeFileSync(f, JSON.stringify({ op: "ack", messageId: "M9", channelId: "C_TEXT" }));
+    fs.writeFileSync(f, JSON.stringify({ op: "ack", messageId: "1009", channelId: "2009" }));
     bridge.drainCommands();
     assert.equal(fs.existsSync(f), false, "command file should be consumed");
     assert.equal(bridge.pings[0].read, true, "ack should mark the ping read");
 });
 check("dismiss removes the ping", () => {
-    bridge.pings = [{ id: "M9", channelId: "C_TEXT", read: false }];
-    bridge.execute({ op: "dismiss", messageId: "M9" });
+    bridge.pings = [{ id: "1009", channelId: "2009", read: false }];
+    bridge.execute({ op: "dismiss", messageId: "1009" });
     assert.equal(bridge.pings.length, 0);
 });
 check("malformed json does not throw", () => {
@@ -227,6 +236,73 @@ check("state file and its directory are private to the user", () => {
     const dir = path.join(os.homedir(), ".local", "share", "discord-pings");
     assert.equal(fs.statSync(dir).mode & 0o777, 0o700, "data dir should be 0700");
     assert.equal(fs.statSync(path.join(dir, "pings.json")).mode & 0o777, 0o600, "pings.json should be 0600");
+});
+const httpCalls = [];
+bridge.modules.HTTP = {
+    get: async () => ({ body: [] }),
+    post: async (req) => { httpCalls.push(["post", req.url]); return {}; },
+    del: async (req) => { httpCalls.push(["del", req.url]); return {}; },
+};
+check("ack with a path-traversal channel id sends no request", () => {
+    httpCalls.length = 0;
+    bridge.pings = [{ id: "1009", channelId: "2009", read: false }];
+    bridge.execute({ op: "ack", messageId: "1009", channelId: "../../guilds/1" });
+    assert.deepEqual(httpCalls, []);
+});
+check("ack with a non-numeric message id is rejected outright", () => {
+    httpCalls.length = 0;
+    bridge.pings = [{ id: "1009", channelId: "2009", read: false }];
+    bridge.execute({ op: "ack", messageId: "1009/../../x", channelId: "2009" });
+    assert.deepEqual(httpCalls, []);
+    assert.equal(bridge.pings[0].read, false);
+});
+check("dismiss with a crafted id does not hit the API", () => {
+    httpCalls.length = 0;
+    bridge.execute({ op: "dismiss", messageId: "../relationships/5" });
+    assert.deepEqual(httpCalls, []);
+});
+check("ackAll skips tampered ids loaded from the state file", () => {
+    httpCalls.length = 0;
+    bridge.pings = [
+        { id: "1010", channelId: "2010", read: false },
+        { id: "1011", channelId: "../../users/@me", read: false },
+    ];
+    bridge.execute({ op: "ackAll" });
+    assert.deepEqual(httpCalls, [["post", "/channels/2010/messages/1010/ack"]]);
+});
+check("valid ack still reaches the API", () => {
+    httpCalls.length = 0;
+    bridge.execute({ op: "ack", messageId: "1012", channelId: "2012" });
+    assert.deepEqual(httpCalls, [["post", "/channels/2012/messages/1012/ack"]]);
+});
+check("oversized command files are deleted unread", () => {
+    const dir = path.join(os.homedir(), ".local", "share", "discord-pings", "commands");
+    const f = path.join(dir, "big.json");
+    bridge.pings = [];
+    fs.writeFileSync(f, JSON.stringify({ op: "clear", pad: "x".repeat(10000) }));
+    bridge.pings = [{ id: "1013", channelId: "2013", read: false }];
+    bridge.drainCommands();
+    assert.equal(fs.existsSync(f), false);
+    assert.equal(bridge.pings.length, 1, "the oversized clear must not have run");
+});
+check("symlinked command files are not followed", () => {
+    const dir = path.join(os.homedir(), ".local", "share", "discord-pings", "commands");
+    const target = path.join(SANDBOX, "elsewhere.json");
+    fs.writeFileSync(target, JSON.stringify({ op: "clear" }));
+    const link = path.join(dir, "link.json");
+    fs.symlinkSync(target, link);
+    bridge.pings = [{ id: "1014", channelId: "2014", read: false }];
+    bridge.drainCommands();
+    assert.equal(bridge.pings.length, 1);
+    assert.equal(fs.existsSync(target), true, "the link target must be untouched");
+});
+check("state file and directory are private (0600 / 0700)", () => {
+    const dataDir = path.join(os.homedir(), ".local", "share", "discord-pings");
+    fs.chmodSync(dataDir, 0o755);   // as left by 1.0.0
+    bridge.pings = [];
+    bridge.flush();
+    assert.equal(fs.statSync(dataDir).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(dataDir, "pings.json")).mode & 0o777, 0o600);
 });
 
 console.log(failures ? `\n${failures} check(s) failed\n` : "\nall checks passed\n");

@@ -122,7 +122,11 @@ esac
 # --- bridge plugin -----------------------------------------------------------
 # Missing BetterDiscord is not fatal. The applet is useful to install now and
 # the widget itself can install the bridge later, once BetterDiscord exists.
-mkdir -p "$BRIDGE_DIR/commands"
+# Private: pings.json holds DM text. 1.0.0 created these 0755/0644, readable
+# by every local account, so tighten anything an older install left behind.
+install -d -m 0700 "$BRIDGE_DIR" "$BRIDGE_DIR/commands"
+chmod 0700 "$BRIDGE_DIR" "$BRIDGE_DIR/commands"
+[[ -f "$BRIDGE_DIR/pings.json" ]] && chmod 0600 "$BRIDGE_DIR/pings.json"
 BD_FOUND=0
 while read -r bd; do
   # Always a real copy, never a symlink even under --link: BetterDiscord's
@@ -149,10 +153,16 @@ else
   cat <<EOF
 Applet installed. BetterDiscord was not found, so the bridge was skipped.
 
+With BetterDiscord:
   1. Install BetterDiscord:  https://betterdiscord.app
   2. Re-run ./install.sh (or press "Install bridge plugin" in the widget)
   3. Discord -> Settings -> BetterDiscord -> Plugins -> enable "PingBridge"
-  4. Right-click your panel -> Add Widgets -> "Ping Panel"
+
+With Vencord / Vesktop / Equicord (needs a Vencord source checkout):
+  1. dpings vencord /path/to/Vencord     # copies the userplugin and rebuilds
+  2. Settings -> Vencord -> Plugins -> enable "PingBridge"
+
+Then right-click your panel -> Add Widgets -> "Ping Panel".
 EOF
 fi
 

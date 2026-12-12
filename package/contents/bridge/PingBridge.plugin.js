@@ -1,7 +1,7 @@
 /**
  * @name PingBridge
  * @author kojesko
- * @version 1.0.0
+ * @version 1.1.0
  * @description Mirrors your mentions to ~/.local/share/discord-pings/ so the Plasma "Ping Panel" widget can browse them from the panel. Not affiliated with Discord Inc.
  * @source https://github.com/KoJesko/plasma-ping-panel
  */
@@ -70,6 +70,8 @@ function ensurePrivateDir(dir) {
 const isSnowflake = (v) => typeof v === "string" && /^\d{1,20}$/.test(v);
 const WRITE_DEBOUNCE_MS = 250;
 const CMD_SWEEP_MS = 2000;
+// The widget's commands are a few dozen bytes. Anything bigger is not ours.
+const MAX_CMD_BYTES = 4096;
 
 /** Stores get renamed across Discord builds, so look them up two ways. */
 function findStore(W, name) {
@@ -412,6 +414,14 @@ module.exports = class PingBridge {
         for (const file of files) {
             if (!file.endsWith(".json")) continue;
             const full = path.join(CMD_DIR, file);
+            // lstat, not stat: a symlink or a huge file is never something the
+            // widget wrote, so drop it rather than follow or read it.
+            let st;
+            try { st = fs.lstatSync(full); } catch (_) { continue; }
+            if (!st.isFile() || st.size > MAX_CMD_BYTES) {
+                try { fs.unlinkSync(full); } catch (_) { /* already removed */ }
+                continue;
+            }
             let cmd;
             try {
                 cmd = JSON.parse(fs.readFileSync(full, "utf8"));
@@ -427,6 +437,11 @@ module.exports = class PingBridge {
     }
 
     execute(cmd) {
+        // Ops that name a message must name a real one; see SNOWFLAKE above.
+        if ((cmd?.op === "ack" || cmd?.op === "dismiss") && !isSnowflake(cmd.messageId)) {
+            BdApi.Logger?.warn?.("PingBridge", "rejected command with invalid id", cmd);
+            return;
+        }
         switch (cmd?.op) {
             case "ack":
                 this.ack(cmd.channelId, cmd.messageId);
@@ -502,6 +517,8 @@ module.exports = class PingBridge {
         const me = this.modules?.UserStore?.getCurrentUser?.();
         this.writeState({
             version: 1,
+            client: "betterdiscord",
+            bridgeVersion: this.meta?.version || null,
             updatedAt: Date.now(),
             bridgeUp: true,
             // Non-fatal missing modules, so `dpings status` can explain why a

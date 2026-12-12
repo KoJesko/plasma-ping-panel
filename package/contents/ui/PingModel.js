@@ -24,23 +24,75 @@ function kindMeta(kind) {
     return KIND_META[kind] || { label: kind || "ping", icon: "dialog-information", rank: 9 };
 }
 
+/* ----------------------------------------------------------- validation
+ * Everything in pings.json is treated as untrusted. Message text and names
+ * are written by whoever pinged you, and the IDs end up in a URL that gets
+ * handed to xdg-open / the Discord binary. So each record is rebuilt field by
+ * field here, and nothing downstream reads the raw object.
+ */
+var SNOWFLAKE = /^\d{1,20}$/;
+var AVATAR_PREFIX = "https://cdn.discordapp.com/";
+
+function isSnowflake(v) {
+    return typeof v === "string" && SNOWFLAKE.test(v);
+}
+
+function str(v, max) {
+    var s = v === undefined || v === null ? "" : String(v);
+    return s.length > max ? s.slice(0, max) : s;
+}
+
+/** A clean copy of one ping, or null if its IDs can't be trusted in a link. */
+function sanitizePing(p) {
+    if (!p || typeof p !== "object") return null;
+    if (!isSnowflake(p.id) || !isSnowflake(p.channelId)) return null;
+    var guildId = p.guildId === null || p.guildId === undefined || p.guildId === "" ? null : p.guildId;
+    if (guildId !== null && !isSnowflake(guildId)) return null;
+    var avatar = str(p.avatarUrl, 512);
+    return {
+        id: p.id,
+        channelId: p.channelId,
+        guildId: guildId,
+        guildName: str(p.guildName, 200),
+        channelName: str(p.channelName, 200),
+        authorId: isSnowflake(p.authorId) ? p.authorId : "",
+        authorName: str(p.authorName, 200),
+        // Only Discord's CDN: any other URL here would be fetched by Plasma,
+        // which is a tracking pixel for whoever controls the state file.
+        avatarUrl: avatar.indexOf(AVATAR_PREFIX) === 0 ? avatar : "",
+        content: str(p.content, 4000),
+        timestamp: Number(p.timestamp) || 0,
+        kind: KIND_META.hasOwnProperty(p.kind) ? p.kind : "direct",
+        read: p.read === true
+    };
+}
+
 /** Parse the bridge state file. Never throws; returns a shape the UI can render. */
 function parseState(text) {
     if (!text || !text.trim()) {
-        return { ok: false, bridgeUp: false, error: "", pings: [], updatedAt: 0, self: null };
+        return { ok: false, bridgeUp: false, error: "", pings: [], updatedAt: 0, self: null, client: "" };
     }
     try {
         var raw = JSON.parse(text);
+        var pings = [];
+        var list = Array.isArray(raw.pings) ? raw.pings : [];
+        for (var i = 0; i < list.length; i++) {
+            var clean = sanitizePing(list[i]);
+            if (clean) pings.push(clean);
+        }
         return {
             ok: true,
             bridgeUp: raw.bridgeUp !== false,
-            error: raw.error || "",
-            updatedAt: raw.updatedAt || 0,
-            self: raw.self || null,
-            pings: Array.isArray(raw.pings) ? raw.pings : []
+            error: str(raw.error, 2000),
+            updatedAt: Number(raw.updatedAt) || 0,
+            self: raw.self && typeof raw.self === "object" ? { name: str(raw.self.name, 200) } : null,
+            // Which client mod wrote the file: "betterdiscord", "vencord", or
+            // "" for a 1.0.x bridge that predates the field.
+            client: str(raw.client, 40),
+            pings: pings
         };
     } catch (e) {
-        return { ok: false, bridgeUp: false, error: "Bridge file is not valid JSON: " + e, pings: [], updatedAt: 0, self: null };
+        return { ok: false, bridgeUp: false, error: "Bridge file is not valid JSON: " + e, pings: [], updatedAt: 0, self: null, client: "" };
     }
 }
 
@@ -64,10 +116,13 @@ function compareVersions(a, b) {
 
 /**
  * Parse `setup.sh probe`: BetterDiscord dir, installed @version, bundled
- * @version — one per line, any of which may be empty.
+ * @version, and the Vencord-family client found (if any) — one per line, any
+ * of which may be empty. A 3-line probe from an older setup.sh still parses.
  *
  * state is one of:
- *   "no-betterdiscord"  BetterDiscord isn't installed, so there's nowhere to put it
+ *   "vencord"           no BetterDiscord, but Vencord / Vesktop / Equicord is
+ *                       there; its bridge is a userplugin the user builds in
+ *   "no-betterdiscord"  no supported client mod at all
  *   "not-installed"     BetterDiscord is there but has no PingBridge
  *   "outdated"          the copy in BetterDiscord is older than the bundled one
  *   "ok"                installed and current (it may still be disabled in Discord)
@@ -77,9 +132,10 @@ function parseProbe(text) {
     var r = {
         bdDir: (lines[0] || "").trim(),
         installed: (lines[1] || "").trim(),
-        bundled: (lines[2] || "").trim()
+        bundled: (lines[2] || "").trim(),
+        vencord: (lines[3] || "").trim()
     };
-    if (!r.bdDir) r.state = "no-betterdiscord";
+    if (!r.bdDir) r.state = r.vencord ? "vencord" : "no-betterdiscord";
     else if (!r.installed) r.state = "not-installed";
     // Only *older* counts. A newer installed copy means hand-edits, and
     // clobbering someone's own changes to nag about a version is worse than
@@ -177,6 +233,10 @@ function relativeTime(ts, now) {
 
 /** discord://-/channels/... navigates the running client to the message. */
 function deepLink(ping, target) {
+    // parseState already dropped records with bad IDs; re-check so a caller
+    // that skips it can't build a link out of arbitrary text.
+    if (!isSnowflake(ping.id) || !isSnowflake(ping.channelId)) return "";
+    if (ping.guildId && !isSnowflake(ping.guildId)) return "";
     var guild = ping.guildId || "@me";
     var tail = "channels/" + guild + "/" + ping.channelId + "/" + ping.id;
     return target === "web" ? "https://discord.com/" + tail : "discord://-/" + tail;

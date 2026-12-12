@@ -194,6 +194,11 @@ PlasmaExtras.Representation {
                     if (!rep.applet) return "offline";
                     if (rep.applet.setupError) return "setup-failed";
                     if (rep.applet.bridgeError) return "error";
+                    // A live bridge outranks anything the probe says: the probe
+                    // only knows where BetterDiscord keeps plugins, and a
+                    // Vencord bridge is compiled into Vencord, not a file there.
+                    if (rep.applet.bridgeUp) return rep.filterText ? "no-matches" : "empty";
+                    if (rep.applet.bridgeSetup === "vencord") return "vencord";
                     if (rep.applet.bridgeSetup === "no-betterdiscord") return "no-betterdiscord";
                     if (rep.applet.bridgeSetup === "not-installed") return "not-installed";
                     // An outdated plugin still works, so only raise it when
@@ -208,6 +213,7 @@ PlasmaExtras.Representation {
                     switch (phase) {
                     case "setup-failed":
                     case "error": return "dialog-error";
+                    case "vencord":
                     case "no-betterdiscord":
                     case "not-installed":
                     case "outdated": return "install";
@@ -221,7 +227,8 @@ PlasmaExtras.Representation {
                     switch (phase) {
                     case "setup-failed": return i18n("Setup failed");
                     case "error": return i18n("Bridge error");
-                    case "no-betterdiscord": return i18n("BetterDiscord is required");
+                    case "vencord": return i18n("Add PingBridge to Vencord");
+                    case "no-betterdiscord": return i18n("A client mod is required");
                     case "not-installed": return i18n("Bridge plugin not installed");
                     case "outdated": return i18n("Bridge plugin is out of date");
                     case "offline": return i18n("Bridge offline");
@@ -234,14 +241,16 @@ PlasmaExtras.Representation {
                     switch (phase) {
                     case "setup-failed": return rep.applet.setupError;
                     case "error": return rep.applet.bridgeError;
+                    case "vencord":
+                        return i18n("Found %1. Vencord only loads plugins compiled into it, so copy the bundled pingBridge folder into Vencord's src/userplugins, rebuild, and enable PingBridge. The guide has the exact commands.", rep.applet.vencordClient);
                     case "no-betterdiscord":
-                        return i18n("Discord has no plugin API, so this widget reads your mentions through BetterDiscord. Install it, then reopen this popup.");
+                        return i18n("Discord has no plugin API, so this widget reads your mentions through a client mod: BetterDiscord, or Vencord / Vesktop / Equicord. Install one, then reopen this popup.");
                     case "not-installed":
                         return i18n("BetterDiscord was found. Install the bridge plugin, then enable “PingBridge” in Discord → Settings → BetterDiscord → Plugins.");
                     case "outdated":
                         return i18n("The copy in BetterDiscord is older than the one shipped with this widget.");
                     case "offline":
-                        return i18n("Start Discord and enable the PingBridge plugin in BetterDiscord's settings.");
+                        return i18n("Start Discord and make sure the PingBridge plugin is enabled in BetterDiscord's or Vencord's plugin settings.");
                     case "no-matches": return i18n("Nothing matches “%1”.", rep.filterText);
                     default: return i18n("You're all caught up.");
                     }
@@ -249,12 +258,15 @@ PlasmaExtras.Representation {
 
                 helpfulAction: Kirigami.Action {
                     visible: placeholder.phase === "no-betterdiscord"
+                        || placeholder.phase === "vencord"
                         || placeholder.phase === "not-installed"
                         || placeholder.phase === "outdated"
                         || placeholder.phase === "setup-failed"
-                    icon.name: placeholder.phase === "no-betterdiscord" ? "internet-services" : "install"
+                    icon.name: placeholder.phase === "no-betterdiscord" || placeholder.phase === "vencord"
+                        ? "internet-services" : "install"
                     text: {
                         switch (placeholder.phase) {
+                        case "vencord": return i18n("Open Vencord guide");
                         case "no-betterdiscord": return i18n("Get BetterDiscord");
                         case "outdated": return i18n("Update bridge plugin");
                         case "setup-failed": return i18n("Try again");
@@ -262,7 +274,8 @@ PlasmaExtras.Representation {
                         }
                     }
                     onTriggered: {
-                        if (placeholder.phase === "no-betterdiscord") rep.applet.openUrl("https://betterdiscord.app");
+                        if (placeholder.phase === "vencord") rep.applet.openUrl("https://github.com/KoJesko/plasma-ping-panel#vencord-vesktop-equicord");
+                        else if (placeholder.phase === "no-betterdiscord") rep.applet.openUrl("https://betterdiscord.app");
                         else rep.applet.installBridge();
                     }
                 }

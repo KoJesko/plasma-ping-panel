@@ -103,6 +103,41 @@ check("a NEWER installed bridge is left alone, not clobbered", () =>
     assert.equal(M.parseProbe("/bd\n2.0.0\n1.0.0").state, "ok"));
 check("empty probe output does not throw", () =>
     assert.equal(M.parseProbe("").state, "no-betterdiscord"));
+check("Vencord without BetterDiscord is its own state", () =>
+    assert.equal(M.parseProbe("\n\n1.1.0\nvesktop").state, "vencord"));
+check("BetterDiscord wins when both are present", () =>
+    assert.equal(M.parseProbe("/bd\n1.1.0\n1.1.0\nvencord").state, "ok"));
+
+console.log("\nuntrusted state file");
+const stateOf = (pings, extra = {}) => M.parseState(JSON.stringify({ bridgeUp: true, pings, ...extra }));
+const good = { id: "3", channelId: "2", guildId: "1", authorName: "sam", content: "hi", kind: "direct", timestamp: 5 };
+check("a well-formed ping survives", () =>
+    assert.equal(stateOf([good]).pings.length, 1));
+check("pings with non-snowflake ids are dropped", () => {
+    const out = stateOf([
+        { ...good, id: "3; rm -rf ~" },
+        { ...good, channelId: "../../x" },
+        { ...good, guildId: "1/../../evil" },
+    ]).pings;
+    assert.equal(out.length, 0);
+});
+check("non-Discord avatar URLs are blanked (no tracking pixels)", () => {
+    const out = stateOf([{ ...good, avatarUrl: "https://attacker.example/p.png" }]).pings;
+    assert.equal(out[0].avatarUrl, "");
+});
+check("Discord CDN avatars are kept", () => {
+    const url = "https://cdn.discordapp.com/avatars/1/abc.png?size=64";
+    assert.equal(stateOf([{ ...good, avatarUrl: url }]).pings[0].avatarUrl, url);
+});
+check("unknown kinds and truthy-but-not-true read are normalised", () => {
+    const p = stateOf([{ ...good, kind: "__proto__", read: "yes" }]).pings[0];
+    assert.equal(p.kind, "direct");
+    assert.equal(p.read, false);
+});
+check("client field is passed through", () =>
+    assert.equal(stateOf([], { client: "vencord" }).client, "vencord"));
+check("deepLink refuses ids that are not snowflakes", () =>
+    assert.equal(M.deepLink({ guildId: null, channelId: "2 --foo", id: "3" }, "app"), ""));
 
 // --- the part you actually care about ---------------------------------------
 console.log("\ncurrent ordering from scorePing():\n");

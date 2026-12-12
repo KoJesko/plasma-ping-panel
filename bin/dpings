@@ -26,6 +26,7 @@ usage: dpings <command>
   mock      write fake pings so the widget can be tested with Discord closed
   watch     write fake pings, then print every command the widget sends
   sync      copy the bridge plugin from the repo into BetterDiscord's folder
+  vencord <dir>  copy the Vencord userplugin into a Vencord/Equicord checkout and rebuild
   inject    (re)inject BetterDiscord into Discord's core module
   uninject  undo that, restoring Discord's original index.js
   test      run the model + bridge test suites
@@ -40,7 +41,8 @@ case "${1:-}" in
   clear)  node "$REPO/tools/mock-bridge.mjs" --clear ;;
   mock)   node "$REPO/tools/mock-bridge.mjs" --once ;;
   watch)  node "$REPO/tools/mock-bridge.mjs" ;;
-  test)   node "$REPO/tests/model-test.mjs" && node "$REPO/tests/bridge-test.mjs" ;;
+  test)   node "$REPO/tests/model-test.mjs" && node "$REPO/tests/bridge-test.mjs" \
+            && node "$REPO/tests/vencord-test.mjs" ;;
   sort)   node "$REPO/tests/model-test.mjs" | sed -n '/current ordering/,$p' ;;
   package) "$REPO/tools/package.sh" ;;
   edit)   "${EDITOR:-nano}" "$REPO/package/contents/ui/PingModel.js" ;;
@@ -61,6 +63,30 @@ case "${1:-}" in
     done < <(bd_plugin_dirs)
     (( n )) || die "no BetterDiscord plugins folder found — is BetterDiscord installed?"
     echo "BetterDiscord hot-reloads plugins; no Discord restart needed"
+    ;;
+
+  vencord)
+    # Vencord has no drop-in plugin folder: userplugins are compiled into the
+    # client from source. So this copies the folder into a checkout and builds.
+    src="${2:-}"
+    [[ -n "$src" ]] || die "usage: dpings vencord /path/to/Vencord  (a git clone of Vencord or Equicord)"
+    [[ -f "$src/package.json" && -d "$src/src/plugins" ]] \
+      || die "$src does not look like a Vencord/Equicord source checkout (no src/plugins)"
+    dest="$src/src/userplugins/$(basename -- "$VENCORD_SRC_REL")"
+    mkdir -p -- "$src/src/userplugins"
+    rm -rf -- "$dest"
+    cp -r -- "$REPO/$VENCORD_SRC_REL" "$dest"
+    echo "copied -> $dest"
+    if command -v pnpm >/dev/null 2>&1; then
+      (cd -- "$src" && pnpm build) || die "pnpm build failed in $src"
+      echo
+      echo "Built. Now load that build into your client:"
+      echo "  Discord desktop:  cd $src && pnpm inject   (once; re-run after Discord updates)"
+      echo "  Vesktop/Equibop:  Settings -> Vesktop Settings -> Vencord Location -> $src/dist"
+      echo "Then restart the client and enable PingBridge in Settings -> Vencord -> Plugins."
+    else
+      warn "pnpm not found; run 'pnpm install && pnpm build' in $src yourself"
+    fi
     ;;
 
   inject|uninject)
@@ -100,6 +126,7 @@ case "${1:-}" in
       const unread = (s.pings || []).filter(p => !p.read).length;
       const age = Math.round((Date.now() - (s.updatedAt || 0)) / 1000);
       console.log(`bridge:  ${s.bridgeUp ? "up" : "DOWN"}${s.error ? " — " + s.error : ""}`);
+      if (s.client) console.log(`client:  ${s.client}${s.bridgeVersion ? " (bridge " + s.bridgeVersion + ")" : ""}`);
       console.log(`pings:   ${n} (${unread} unread)`);
       console.log(`updated: ${age}s ago`);
       if (s.degraded && s.degraded.length) console.log(`degraded: missing ${s.degraded.join(", ")}`);
@@ -132,6 +159,21 @@ case "${1:-}" in
       note "run ./install.sh to migrate, then re-add the widget to your panel"
     done
 
+    client=""
+    [[ -f "$BRIDGE_DIR/pings.json" ]] \
+      && client="$(sed -n 's/.*"client":"\([a-z]*\)".*/\1/p' "$BRIDGE_DIR/pings.json" 2>/dev/null)"
+
+    echo "data privacy"
+    perm="$(stat -c %a "$BRIDGE_DIR" 2>/dev/null || echo missing)"
+    if [[ "$perm" == "700" ]]; then ok "$BRIDGE_DIR is private (0700)"
+    elif [[ "$perm" == "missing" ]]; then ok "no data yet"
+    else bad "$BRIDGE_DIR is $perm, so other local users can read your DMs"; note "run ./install.sh, or chmod 700 $BRIDGE_DIR"; fi
+
+    if [[ "$client" == "vencord" ]]; then
+      echo "vencord"
+      ok "the state file was written by the Vencord bridge"
+      note "to update it: dpings vencord /path/to/your/Vencord checkout"
+    else
     echo "betterdiscord"
     if bd_plugin_dirs >/dev/null; then
       while read -r bd; do
@@ -154,6 +196,7 @@ case "${1:-}" in
     else
       bad "no discord_desktop_core found"; note "is the Discord desktop app installed?"
     fi
+    fi   # betterdiscord vs vencord
 
     echo "bridge state"
     if [[ -f "$BRIDGE_DIR/pings.json" ]]; then
